@@ -312,7 +312,9 @@ verso deste.
             </body>
             </html>
             `;
-            await page.setContent(html, { waitUntil: "networkidle0" });
+            // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
+            // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
+            await page.setContent(html, { waitUntil: "load", timeout: 120000 });
             const pdfBuffer = await page.pdf({
                 format: "A4",
                 printBackground: true,
@@ -412,7 +414,7 @@ verso deste.
                 return `
                 <div class="aluno-page">
                     <header class="header">
-                        <div class="logoBox"><img src="${escola.logo}" alt="Logo"></div>
+                        <div class="logoBox" role="img" aria-label="Logo"></div>
                         <div class="headerText">
                             <div class="org">${escola.nome}</div>
                             <div class="dept">${escola.endereco} - ${escola.bairro}</div>
@@ -477,8 +479,14 @@ verso deste.
                         border-bottom: 2px solid #111;
                         margin-bottom: 6mm;
                     }
-                    .logoBox { width:22mm; height:22mm; border:1px solid #111; border-radius:3mm; overflow:hidden; }
-                    .logoBox img { width:100%; height:100%; object-fit:cover; }
+                    /* O logo entra UMA vez aqui, e nao um <img> por aluno: numa turma de 21
+                       alunos isso reduz o HTML em ~3 MB e evita o timeout do Puppeteer. */
+                    .logoBox {
+                        width:22mm; height:22mm; border:1px solid #111; border-radius:3mm; overflow:hidden;
+                        background-image:url('${escola.logo}');
+                        background-size:cover;
+                        background-position:center;
+                    }
                     .headerText .org { font-weight:700; font-size:13pt; line-height:1.1; text-transform:uppercase; }
                     .headerText .dept { margin-top:2mm; font-size:9pt; }
                     .headerText .docTitle { margin-top:3mm; font-weight:700; font-size:11pt; text-transform:uppercase; }
@@ -513,7 +521,9 @@ verso deste.
 
             browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
             const page = await browser.newPage()
-            await page.setContent(html, { waitUntil: 'networkidle0' })
+            // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
+            // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
+            await page.setContent(html, { waitUntil: 'load', timeout: 120000 })
             const pdfBuffer = await page.pdf({
                 format: 'A4',
                 landscape: true,
@@ -777,7 +787,9 @@ verso deste.
 
             browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
             const page = await browser.newPage()
-            await page.setContent(html, { waitUntil: 'networkidle0' })
+            // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
+            // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
+            await page.setContent(html, { waitUntil: 'load', timeout: 120000 })
             const pdfBuffer = await page.pdf({
                 format: 'A4',
                 landscape: true,
