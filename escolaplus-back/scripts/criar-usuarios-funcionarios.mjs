@@ -1,10 +1,15 @@
+import '../config/env.js'
 import mysql  from 'mysql2/promise'
 import bcrypt from 'bcrypt'
 import { randomUUID } from 'crypto'
 
 const conn = await mysql.createConnection({
-  host: 'localhost', user: 'root', password: '', database: 'escolaplus',
-  charset: 'utf8mb4',
+  host:     process.env.DB_HOST,
+  port:     process.env.DB_PORT,
+  user:     process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  charset:  'utf8mb4',
 })
 
 // ── Funcionários sem usuário ──────────────────────────────────────

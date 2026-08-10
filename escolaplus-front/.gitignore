@@ -17,10 +17,11 @@ dist-ssr/
 
 # -------------------------------------
 # Ambiente (.env)
+# O .env é único e fica na RAIZ do monorepo.
+# Estas regras impedem a recriação acidental de um .env local aqui.
 # -------------------------------------
 .env
 .env.*
-!.env.example
 *.local
 
 # -------------------------------------

@@ -1,10 +1,11 @@
 <script setup>
 import { apiFetch } from "@/services/http.js";
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { statusPadrao } from "@/services/format.js";
 import AlertMessage from "@/components/AlertMessage.vue";
 import { getUser } from "@/services/token.js";
+import { calcularMedia, aplicarRec1, MEDIA_PADRAO } from "@shared/notas.js";
 
 const usuario      = getUser()
 const ehSecretaria = Number(usuario?.categoria) === 1
@@ -67,6 +68,21 @@ function parsearNota(str) {
 const matriculas      = ref([])
 const carregandoNotas = ref(false)
 
+// Média mínima de aprovação vem do calendário ativo (fallback: 7)
+const mediaMinima = ref(MEDIA_PADRAO)
+
+async function carregarMediaMinima() {
+  try {
+    const r = await apiFetch('/calendario/ativo')
+    if (!r.ok) return
+    const cal = await r.json()
+    const valor = Number(cal?.media)
+    if (Number.isFinite(valor) && valor > 0) mediaMinima.value = valor
+  } catch {
+    // mantém o padrão
+  }
+}
+
 async function carregarNotas() {
   carregandoNotas.value = true
   try {
@@ -126,15 +142,34 @@ async function onBlurNota(nota) {
 
 
 // ── Média ─────────────────────────────────────────────────────────
+// Usa o mesmo cálculo do boletim (shared/notas.js): média de N1..Nn, com a
+// Rec1 substituindo as notas abaixo da média que forem menores que ela.
+// Rec e Final não entram na média.
 function media(notas) {
-  const validas = notas.filter(n => n.valor !== null && n.valor !== '')
-  if (!validas.length) return null
-  return (validas.reduce((s, n) => s + parseFloat(n.valor), 0) / validas.length).toFixed(1)
+  const m = calcularMedia(notas, { mediaMinima: mediaMinima.value })
+  return m === null ? null : m.toFixed(1)
+}
+
+// Ids das notas que a Rec1 cobriu, agrupados por matrícula (uma passada só)
+const substituidasPorMatricula = computed(() => {
+  const mapa = new Map()
+  for (const m of matriculas.value) {
+    mapa.set(m.id, new Set(
+      aplicarRec1(m.notas, { mediaMinima: mediaMinima.value })
+        .filter(n => n.substituida)
+        .map(n => n.id)
+    ))
+  }
+  return mapa
+})
+
+function ehSubstituida(matricula, nota) {
+  return substituidasPorMatricula.value.get(matricula.id)?.has(nota.id) ?? false
 }
 
 function classeMedia(v) {
   if (v === null) return 'ep-media-vazio'
-  return parseFloat(v) >= 7 ? 'ep-media-ok' : 'ep-media-baixa'
+  return parseFloat(v) >= mediaMinima.value ? 'ep-media-ok' : 'ep-media-baixa'
 }
 
 // ── Helper ────────────────────────────────────────────────────────
@@ -158,6 +193,7 @@ onMounted(async () => {
     if (r.ok) r.json().then(lista => { funcionarios.value = lista })
   }).catch(() => {})
 
+  await carregarMediaMinima()
   await carregarNotas()
 })
 </script>
@@ -293,10 +329,20 @@ onMounted(async () => {
                     <div class="ep-notas-linha">
 
                       <!-- Nota existente: descrição fixa + valor editável ao perder foco -->
-                      <div v-for="nota in m.notas" :key="nota.id" class="ep-nota-card">
+                      <div
+                        v-for="nota in m.notas"
+                        :key="nota.id"
+                        class="ep-nota-card"
+                        :class="{ 'ep-nota-substituida': ehSubstituida(m, nota) }"
+                      >
                         <div class="ep-nota-info">
                           <span class="ep-nota-desc-texto">{{ nota.descricao }}</span>
-                          <span class="badge rounded-pill ep-badge-sem">{{ nota.semestre }}º</span>
+                          <span
+                            v-if="ehSubstituida(m, nota)"
+                            class="ep-nota-rec"
+                            title="Abaixo da média e abaixo da Rec1 — vale a Rec1 no cálculo. O valor lançado é preservado."
+                          >→ Rec1</span>
+                          <span v-else class="badge rounded-pill ep-badge-sem">{{ nota.semestre }}º</span>
                         </div>
                         <div class="ep-nota-valor-wrap">
                           <input
@@ -306,8 +352,8 @@ onMounted(async () => {
                             inputmode="numeric"
                             class="form-control form-control-sm text-center ep-nota-val-input"
                             :class="{
-                              'ep-nota-ok':     parsearNota(nota._display) >= 7,
-                              'ep-nota-fail':   parsearNota(nota._display) < 7 && nota._display !== '',
+                              'ep-nota-ok':     parsearNota(nota._display) >= mediaMinima,
+                              'ep-nota-fail':   parsearNota(nota._display) < mediaMinima && nota._display !== '',
                               'ep-nota-saving': nota._salvando,
                             }"
                             @blur="onBlurNota(nota)"
@@ -458,6 +504,22 @@ onMounted(async () => {
   opacity: .7;
 }
 .ep-media-valor { font-size: 1rem; font-weight: 800; line-height: 1.2; }
+
+/* Nota coberta pela Rec1 (substituição apenas no cálculo) */
+.ep-nota-substituida {
+  border-color: #93c5fd !important;
+  background: #eff6ff;
+}
+.ep-nota-rec {
+  font-size: .6rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #dbeafe;
+  border-radius: .35rem;
+  padding: 0 .3rem;
+  white-space: nowrap;
+  cursor: help;
+}
 
 .ep-media-ok    { background: #d1fae5; color: #065f46; }
 .ep-media-baixa { background: #fee2e2; color: #991b1b; }

@@ -1,6 +1,5 @@
 import jwt from "jsonwebtoken";
-import dotenv from 'dotenv';
-dotenv.config();
+import '../config/env.js';
 
 const secret = process.env.JWT_SECRET;
 

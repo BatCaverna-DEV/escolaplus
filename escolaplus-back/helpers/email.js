@@ -1,8 +1,6 @@
 // services/emailService.js
 import nodemailer from 'nodemailer';
-import dotenv from "dotenv"
-
-dotenv.config()
+import '../config/env.js'
 
 // Cria o transporter com base nas variáveis de ambiente
 const transporter = nodemailer.createTransport({

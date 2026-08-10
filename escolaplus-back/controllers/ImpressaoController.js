@@ -7,6 +7,7 @@ import Turma from "../models/Turma.js"
 import Calendario from "../models/Calendario.js"
 import Diario from "../models/Diario.js"
 import Nota from "../models/Nota.js"
+import { aplicarRec1, calcularMedia, situacao, formatarMedia, MEDIA_PADRAO } from "../../shared/notas.js"
 
 class ImpressaoController {
 
@@ -342,7 +343,10 @@ verso deste.
                 where: { turma_id: turmaId, status: 1 },
                 include: [
                     { model: Aluno, as: 'aluno' },
-                    { model: Turma, as: 'turma' },
+                    {
+                        model: Turma, as: 'turma',
+                        include: [{ model: Calendario, as: 'calendario' }],
+                    },
                 ],
                 order: [[{ model: Aluno, as: 'aluno' }, 'nome', 'ASC']],
             })
@@ -370,26 +374,33 @@ verso deste.
 
             const gerarBlocoAluno = async (matricula) => {
                 const aluno = matricula.aluno
+                const mediaMinima = Number(matricula.turma?.calendario?.media) || MEDIA_PADRAO
                 const diariosComNotas = await Promise.all(diariosDaTurma.map(async d => {
-                    const notas = await Nota.findAll({
+                    const registros = await Nota.findAll({
                         where: { diario_id: d.id, matricula_id: matricula.id },
                         order: [['semestre', 'ASC'], ['ordem', 'ASC']]
                     })
-                    const notasAvaliacao = notas.filter(n => /^N\d+$/.test(n.descricao) && n.valor !== null)
-                    const media = notasAvaliacao.length > 0
-                        ? notasAvaliacao.reduce((s, n) => s + parseFloat(n.valor), 0) / notasAvaliacao.length
-                        : null
+                    // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
+                    // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
+                    const notas = aplicarRec1(registros, { mediaMinima })
+                    const media = calcularMedia(registros, { mediaMinima })
                     return { diario: d, notas, media }
                 }))
 
                 const linhas = diariosComNotas.map(({ diario, notas, media }) => {
                     const colunas = todasDescricoes.map(desc => {
                         const nota = notas.find(n => n.descricao === desc)
-                        return `<td class="nota-cell">${nota ? formatarNota(nota.valor) : '-'}</td>`
+                        if (!nota) return `<td class="nota-cell">-</td>`
+                        // Nota coberta pela Rec1: mostra o valor que valeu no cálculo e sinaliza
+                        if (nota.substituida) {
+                            return `<td class="nota-cell nota-sub" title="Nota mantida. A Rec1 (${formatarNota(nota.valorEfetivo)}) foi considerada em seu lugar no cálculo da média.">${formatarNota(nota.valorOriginal)}*</td>`
+                        }
+                        return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
                     }).join('')
-                    const mediaStr = media !== null ? media.toFixed(1).replace('.', ',') : '-'
-                    const aprovado = media !== null ? (media >= 7 ? 'APROVADO' : 'RECUPERAÇÃO') : '-'
-                    const cor = media !== null ? (media >= 7 ? '#15803d' : '#b91c1c') : '#666'
+                    const sit = situacao(media, mediaMinima)
+                    const mediaStr = formatarMedia(media)
+                    const aprovado = sit ?? '-'
+                    const cor = sit ? (sit === 'APROVADO' ? '#15803d' : '#b91c1c') : '#666'
                     return `<tr>
                         <td class="diario-name">${diario.descricao}</td>
                         ${colunas}
@@ -432,6 +443,7 @@ verso deste.
                         </thead>
                         <tbody>${linhas}</tbody>
                     </table>
+                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.</div>
 
                     <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
                 </div>`
@@ -490,6 +502,8 @@ verso deste.
                     .diario-name { text-align:left; min-width:30mm; }
                     .nota-cell { text-align:center; min-width:12mm; }
                     .media-cell { font-weight:700; background:#fef9c3 !important; }
+                    .nota-sub { color:#1d4ed8; font-weight:700; background:#eff6ff !important; }
+                    .legenda { margin-top:2mm; font-size:7.5pt; color:#555; font-style:italic; }
                     .sit-cell { text-align:center; min-width:22mm; font-size:8.5pt; }
                     .rodape { margin-top:8mm; text-align:center; font-size:8pt; color:#666; border-top:1px solid #ddd; padding-top:3mm; }
                 </style>
@@ -528,22 +542,25 @@ verso deste.
 
             const matriculas = await Matricula.findAll({
                 where: { aluno_id: id, status: 1 },
-                include: [{ model: Turma, as: 'turma' }],
+                include: [{
+                    model: Turma, as: 'turma',
+                    include: [{ model: Calendario, as: 'calendario' }],
+                }],
             })
 
             const turmasComDiarios = await Promise.all(matriculas.map(async m => {
+                const mediaMinima = Number(m.turma?.calendario?.media) || MEDIA_PADRAO
                 const diarios = await Diario.findAll({ where: { turma_id: m.turma_id } })
                 const diariosComNotas = await Promise.all(diarios.map(async d => {
-                    const notas = await Nota.findAll({
+                    const registros = await Nota.findAll({
                         where: { diario_id: d.id, matricula_id: m.id },
                         order: [['semestre', 'ASC'], ['ordem', 'ASC']]
                     })
-                    // Calcula média de N1, N2, N3, N4 (descricao no padrão N seguido de dígito(s))
-                    const notasAvaliacao = notas.filter(n => /^N\d+$/.test(n.descricao) && n.valor !== null)
-                    const media = notasAvaliacao.length > 0
-                        ? notasAvaliacao.reduce((s, n) => s + parseFloat(n.valor), 0) / notasAvaliacao.length
-                        : null
-                    return { diario: d, notas, media }
+                    // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
+                    // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
+                    const notas = aplicarRec1(registros, { mediaMinima })
+                    const media = calcularMedia(registros, { mediaMinima })
+                    return { diario: d, notas, media, mediaMinima }
                 }))
                 return { matricula: m, diarios: diariosComNotas }
             }))
@@ -565,14 +582,20 @@ verso deste.
                 return pa !== pb ? pa - pb : na - nb
             })
 
-            const gerarLinhasDiarios = (diarios) => diarios.map(({ diario, notas, media }) => {
+            const gerarLinhasDiarios = (diarios) => diarios.map(({ diario, notas, media, mediaMinima }) => {
                 const colunas = todasDescricoes.map(desc => {
                     const nota = notas.find(n => n.descricao === desc)
-                    return `<td class="nota-cell">${nota ? formatarNota(nota.valor) : '-'}</td>`
+                    if (!nota) return `<td class="nota-cell">-</td>`
+                    // Nota coberta pela Rec1: mostra o valor que valeu no cálculo e sinaliza
+                    if (nota.substituida) {
+                        return `<td class="nota-cell nota-sub" title="Nota mantida. A Rec1 (${formatarNota(nota.valorEfetivo)}) foi considerada em seu lugar no cálculo da média.">${formatarNota(nota.valorOriginal)}*</td>`
+                    }
+                    return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
                 }).join('')
-                const mediaStr = media !== null ? media.toFixed(1).replace('.', ',') : '-'
-                const aprovado = media !== null ? (media >= 7 ? 'APROVADO' : 'RECUPERAÇÃO') : '-'
-                const corSit = media !== null ? (media >= 7 ? '#15803d' : '#b91c1c') : '#666'
+                const sit = situacao(media, mediaMinima)
+                const mediaStr = formatarMedia(media)
+                const aprovado = sit ?? '-'
+                const corSit = sit ? (sit === 'APROVADO' ? '#15803d' : '#b91c1c') : '#666'
                 return `
                 <tr>
                     <td class="diario-name">${diario.descricao}</td>
@@ -601,6 +624,7 @@ verso deste.
                         ${gerarLinhasDiarios(diarios)}
                     </tbody>
                 </table>
+                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.</div>
             </div>`
 
             const html = `
@@ -704,6 +728,8 @@ verso deste.
                     .diario-name { text-align: left; min-width: 30mm; }
                     .nota-cell { text-align: center; min-width: 12mm; }
                     .media-cell { font-weight: 700; background: #fef9c3 !important; }
+                    .nota-sub { color: #1d4ed8; font-weight: 700; background: #eff6ff !important; }
+                    .legenda { margin-top: 2mm; font-size: 7.5pt; color: #555; font-style: italic; }
                     .sit-cell { text-align: center; min-width: 22mm; font-size: 8.5pt; }
                     .rodape {
                         margin-top: 12mm;

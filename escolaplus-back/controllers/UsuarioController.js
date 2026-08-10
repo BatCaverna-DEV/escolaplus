@@ -3,8 +3,7 @@ import Funcionario from "../models/Funcionario.js";
 import bcrypt from "bcrypt";
 import jwt from 'jsonwebtoken'
 import {enviarMensagem, mascararEmail} from "../helpers/email.js";
-import dotenv from 'dotenv'
-dotenv.config();
+import '../config/env.js'
 
 const secret = process.env.JWT_SECRET
 const expire = process.env.JWT_EXPIRE
