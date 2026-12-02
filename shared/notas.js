@@ -92,8 +92,23 @@ export function aplicarRec1(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) {
     })
 }
 
+/** Casas decimais usadas na média — no cálculo da situação e na exibição. */
+export const CASAS_MEDIA = 2
+
 /**
- * Média aritmética das notas de avaliação (N1..Nn) já com a regra da Rec1.
+ * Trunca (não arredonda) para CASAS_MEDIA casas. Assim a média exibida é
+ * exatamente a usada na situação: 6,999 vira 6,99 (RECUPERAÇÃO) e nunca
+ * aparece como "7,0" reprovado. O epsilon absorve o ruído de ponto flutuante
+ * (ex.: (6.9 + 7.1) / 2 = 6.9999999… deve valer 7,00).
+ */
+function truncarMedia(media) {
+    const fator = 10 ** CASAS_MEDIA
+    return Math.floor(media * fator + 1e-6) / fator
+}
+
+/**
+ * Média aritmética das notas de avaliação (N1..Nn) já com a regra da Rec1,
+ * truncada em CASAS_MEDIA casas decimais.
  * Rec e Final não entram na média. Retorna null se não houver nota lançada.
  *
  * @returns {number|null}
@@ -105,7 +120,7 @@ export function calcularMedia(notas = [], opcoes = {}) {
     if (!avaliacoes.length) return null
 
     const soma = avaliacoes.reduce((acc, n) => acc + n.valorEfetivo, 0)
-    return soma / avaliacoes.length
+    return truncarMedia(soma / avaliacoes.length)
 }
 
 /**
@@ -120,8 +135,8 @@ export function situacao(media, mediaMinima = MEDIA_PADRAO) {
         : 'RECUPERAÇÃO'
 }
 
-/** Formata para o padrão brasileiro: 7.25 → "7,3". */
-export function formatarMedia(media, casas = 1) {
+/** Formata para o padrão brasileiro: 7.25 → "7,25". */
+export function formatarMedia(media, casas = CASAS_MEDIA) {
     if (media === null || media === undefined) return '-'
     return Number(media).toFixed(casas).replace('.', ',')
 }

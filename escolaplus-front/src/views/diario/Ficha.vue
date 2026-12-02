@@ -147,7 +147,7 @@ async function onBlurNota(nota) {
 // Rec e Final não entram na média.
 function media(notas) {
   const m = calcularMedia(notas, { mediaMinima: mediaMinima.value })
-  return m === null ? null : m.toFixed(1)
+  return m === null ? null : m.toFixed(2)
 }
 
 // Ids das notas que a Rec1 cobriu, agrupados por matrícula (uma passada só)

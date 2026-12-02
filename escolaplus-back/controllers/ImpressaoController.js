@@ -372,7 +372,7 @@ verso deste.
                 return pa !== pb ? pa - pb : na - nb
             })
 
-            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(1).replace('.', ',') : '-'
+            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(2).replace('.', ',') : '-'
 
             const gerarBlocoAluno = async (matricula) => {
                 const aluno = matricula.aluno
@@ -575,7 +575,7 @@ verso deste.
                 return { matricula: m, diarios: diariosComNotas }
             }))
 
-            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(1).replace('.', ',') : '-'
+            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(2).replace('.', ',') : '-'
 
             // Coleta todos os descricaos de notas distintos para montar colunas dinamicamente
             const todasDescricoes = [...new Set(
