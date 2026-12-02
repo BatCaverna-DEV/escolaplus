@@ -63,6 +63,10 @@ onMounted(async () => {
           <font-awesome-icon icon="fa-solid fa-landmark" class="ep-nav-icon" />
           <span>Turmas</span>
         </RouterLink>
+        <RouterLink to="/medalhista/principal" class="ep-nav-link" :class="{ active: route.path.startsWith('/medalhista') }">
+          <font-awesome-icon icon="fa-solid fa-medal" class="ep-nav-icon" />
+          <span>Medalhistas</span>
+        </RouterLink>
         <RouterLink to="/funcionario/principal" class="ep-nav-link" :class="{ active: route.path.startsWith('/funcionario') }">
           <font-awesome-icon icon="fa-solid fa-user-tie" class="ep-nav-icon" />
           <span>Funcionários</span>

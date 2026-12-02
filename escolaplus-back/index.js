@@ -34,6 +34,9 @@ app.use('/impressao', impressao);
 import diario from './routes/diario.js'
 app.use('/diario', diario);
 
+import medalhista from './routes/medalhista.js'
+app.use('/medalhista', medalhista);
+
 app.listen(porta, () => {
     console.log('Servidor rodando em http://localhost:'+porta);
 })

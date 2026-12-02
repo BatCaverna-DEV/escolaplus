@@ -206,6 +206,13 @@ Middleware `allow(categorias[])` controla acesso por perfil.
 |---|---|---|---|
 | GET | `/impressao/ficha/:id` | Secretaria | Gera PDF da ficha do aluno via Puppeteer |
 
+### Medalhistas (`/medalhista`)
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| GET | `/medalhista/:id` | Secretaria | Pódio (1º ao 3º) de cada turma do calendário `:id` |
+
+Regra (em `shared/notas.js` → `classificarMedalhistas`): pontuação = soma das médias finais de todas as disciplinas. Só é elegível quem não ficou de recuperação em nenhuma disciplina — meio do ano (média N1–N4 abaixo da média ou Rec1 lançada) nem final do ano (média N5–N8 ou média final abaixo da média, ou Rec2/Final lançada). Somas iguais dividem o lugar (1º, 1º, 2º, 3º).
+
 ---
 
 ## Controle de Acesso

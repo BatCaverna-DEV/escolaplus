@@ -33,6 +33,8 @@ import Editar from "@/views/funcionario/Editar.vue";
 import Imprimir from "@/views/aluno/Imprimir.vue";
 //CALENDÁRIO
 import CalendarioPrincipal from "@/views/calendario/Principal.vue"
+//MEDALHISTAS
+import MedalhistaPrincipal from "@/views/medalhista/Principal.vue"
 
 const RouterViewOnly = {
     render(){
@@ -106,6 +108,18 @@ const router = createRouter({
                   path: 'principal',
                   name: 'calendario.principal',
                   component: CalendarioPrincipal
+              }
+          ]
+      },
+      {
+          path: '/medalhista',
+          component: RouterViewOnly,
+          meta: {group:'medalhista', requiresAuth: true},
+          children: [
+              {
+                  path: 'principal',
+                  name: 'medalhista.principal',
+                  component: MedalhistaPrincipal
               }
           ]
       },

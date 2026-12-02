@@ -135,6 +135,130 @@ export function situacao(media, mediaMinima = MEDIA_PADRAO) {
         : 'RECUPERAÇÃO'
 }
 
+/* ═════════════════════════════════════════════════════════════════════
+ * MEDALHISTAS
+ * ─────────────────────────────────────────────────────────────────────
+ * Os melhores alunos do ano em cada turma (1º ao 3º lugar).
+ *
+ * PONTUAÇÃO: soma das médias finais (calcularMedia) de todas as disciplinas.
+ *
+ * ELEGIBILIDADE: o aluno não pode ter ficado de recuperação em NENHUMA
+ * disciplina, nem no meio nem no final do ano:
+ *   • meio do ano  — média de N1..N4 (1º semestre) abaixo da média mínima,
+ *                    ou Rec1 lançada;
+ *   • final do ano — média de N5..N8 (2º semestre) abaixo da média mínima,
+ *                    média final abaixo da média mínima, ou Rec2/Final lançada.
+ *
+ * As médias de semestre usam as notas originais (sem a Rec1) — é exatamente
+ * o critério que leva o aluno à recuperação.
+ *
+ * EMPATE: alunos com a mesma soma dividem o mesmo lugar, e o lugar seguinte
+ * continua a contagem (1º, 1º, 2º, 3º) — assim sempre há 1º, 2º e 3º lugar.
+ * ═════════════════════════════════════════════════════════════════════ */
+
+/** Quantos lugares a premiação tem. */
+export const LUGARES_MEDALHA = 3
+
+function temValor(lista, descricao) {
+    return lista.some(n => descricaoNormalizada(n) === descricao && valorNumerico(n.valor) !== null)
+}
+
+/**
+ * Média (truncada) das notas de avaliação de um semestre, sem a Rec1.
+ * @returns {number|null} null se o semestre não tem nota lançada
+ */
+export function mediaSemestre(notas = [], semestre) {
+    const valores = (notas ?? []).map(plano)
+        .filter(n => Number(n.semestre) === Number(semestre))
+        .filter(n => PADRAO_AVALIACAO.test(String(n.descricao ?? '').trim()))
+        .map(n => valorNumerico(n.valor))
+        .filter(v => v !== null)
+    if (!valores.length) return null
+    return truncarMedia(valores.reduce((a, v) => a + v, 0) / valores.length)
+}
+
+/**
+ * Indica se, numa disciplina, o aluno ficou de recuperação.
+ * @returns {{meioAno: boolean, fimAno: boolean}}
+ */
+export function recuperacaoNaDisciplina(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) {
+    const lista = (notas ?? []).map(plano)
+    const minima = Number.isFinite(Number(mediaMinima)) ? Number(mediaMinima) : MEDIA_PADRAO
+    const abaixo = v => v !== null && v < minima
+
+    const meioAno = abaixo(mediaSemestre(lista, 1)) || temValor(lista, 'rec1')
+    const fimAno =
+        abaixo(mediaSemestre(lista, 2)) ||
+        abaixo(calcularMedia(lista, { mediaMinima: minima })) ||
+        temValor(lista, 'rec2') ||
+        temValor(lista, 'final')
+
+    return { meioAno, fimAno }
+}
+
+/**
+ * Classifica os alunos de UMA turma.
+ *
+ * @param {Array<{disciplinas: Array<{descricao?: string, notas: Array}>}>} alunos
+ *        Cada aluno traz suas disciplinas, cada uma com as notas daquela matrícula.
+ *        Os demais campos do aluno (id, nome...) são repassados intactos.
+ * @param {{mediaMinima?: number, lugares?: number}} opcoes
+ * @returns {Array} todos os alunos com: soma, elegivel, motivos, lugar (1..lugares ou null)
+ *          ordenados por lugar e soma.
+ */
+export function classificarMedalhistas(alunos = [], { mediaMinima = MEDIA_PADRAO, lugares = LUGARES_MEDALHA } = {}) {
+    const avaliados = (alunos ?? []).map(aluno => {
+        let soma = 0
+        let disciplinasComMedia = 0
+        const motivos = []
+
+        for (const disciplina of aluno.disciplinas ?? []) {
+            const media = calcularMedia(disciplina.notas, { mediaMinima })
+            if (media !== null) {
+                soma += media
+                disciplinasComMedia++
+            }
+            const rec = recuperacaoNaDisciplina(disciplina.notas, { mediaMinima })
+            if (rec.meioAno) motivos.push({ disciplina: disciplina.descricao, momento: 'meio do ano' })
+            if (rec.fimAno) motivos.push({ disciplina: disciplina.descricao, momento: 'final do ano' })
+        }
+
+        // Soma arredondada em 2 casas só para eliminar ruído de ponto flutuante
+        // (as médias somadas já estão truncadas em 2 casas).
+        soma = disciplinasComMedia ? Math.round(soma * 100) / 100 : null
+
+        return {
+            ...aluno,
+            soma,
+            disciplinasComMedia,
+            elegivel: soma !== null && motivos.length === 0,
+            motivos,
+            lugar: null,
+        }
+    })
+
+    const elegiveis = avaliados
+        .filter(a => a.elegivel)
+        .sort((a, b) => b.soma - a.soma)
+
+    let lugar = 0
+    let somaAnterior = null
+    for (const aluno of elegiveis) {
+        if (aluno.soma !== somaAnterior) {
+            lugar++
+            somaAnterior = aluno.soma
+        }
+        if (lugar > lugares) break
+        aluno.lugar = lugar
+    }
+
+    return avaliados.sort((a, b) =>
+        (a.lugar ?? Infinity) - (b.lugar ?? Infinity) ||
+        (b.elegivel - a.elegivel) ||
+        ((b.soma ?? -1) - (a.soma ?? -1))
+    )
+}
+
 /** Formata para o padrão brasileiro: 7.25 → "7,25". */
 export function formatarMedia(media, casas = CASAS_MEDIA) {
     if (media === null || media === undefined) return '-'
