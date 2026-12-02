@@ -129,14 +129,22 @@ export function calcularMedia(notas = [], opcoes = {}) {
  * Soma das notas N1..Nn (já com a Rec1). Se a soma atinge
  * mediaMinima × n (ex.: 7 × 8 = 56) o aluno está APROVADO.
  *
- * Senão vai para a PROVA FINAL e precisa tirar o que falta para chegar a
- * esse total: notaNecessaria = 56 − soma. A nota da Final é somada à soma:
+ * Para ir para a PROVA FINAL a soma precisa ter ao menos 46 pontos em 8
+ * avaliações (MEDIA_MINIMA_PROVA_FINAL × n = 5,75 × 8). Abaixo disso o
+ * aluno vai direto para a RECUPERAÇÃO, sem Prova Final.
+ *
+ * Na Prova Final ele precisa tirar o que falta para chegar ao total:
+ * notaNecessaria = 56 − soma. A nota da Final é somada à soma:
  *     soma + Final ≥ 56  → APROVADO NA FINAL  (média = (soma + Final) / n)
  *     soma + Final < 56  → RECUPERAÇÃO
  *
- * Ex.: 5+7+8+9+6+6+5+4 = 51 (média 6,38) → precisa 5 na Final → 56 → média 7.
+ * Ex.: soma 51 (média 6,37) → precisa 5 na Final → 56 → média 7.
+ *      soma 45             → RECUPERAÇÃO direto.
  * A Rec2 não participa do cálculo.
  * ═════════════════════════════════════════════════════════════════════ */
+
+/** Média mínima para ter direito à Prova Final: 46 pontos ÷ 8 avaliações. */
+export const MEDIA_MINIMA_PROVA_FINAL = 46 / 8
 
 export const SITUACAO = {
     APROVADO: 'APROVADO',
@@ -184,6 +192,11 @@ export function resultadoAnual(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) 
         return { ...base, situacao: SITUACAO.APROVADO, media: mediaAnual }
     }
 
+    // Abaixo de 46 pontos (em 8 avaliações) não tem direito à Prova Final
+    if (soma + EPS < arred2(MEDIA_MINIMA_PROVA_FINAL * qtd)) {
+        return { ...base, situacao: SITUACAO.RECUPERACAO, media: mediaAnual }
+    }
+
     // Arredonda para cima: a nota necessária nunca fica abaixo do que falta
     const notaNecessaria = Math.ceil((pontosNecessarios - soma) * 100 - EPS) / 100
     const comFinal = { ...base, foiParaFinal: true, notaNecessaria }
@@ -229,8 +242,9 @@ export function situacao(media, mediaMinima = MEDIA_PADRAO) {
  * disciplina, nem no meio nem no final do ano:
  *   • meio do ano  — média de N1..N4 (1º semestre) abaixo da média mínima,
  *                    ou Rec1 lançada;
- *   • final do ano — foi para a Prova Final (soma anual com a Rec1 abaixo de
- *                    mediaMinima × n), ou Rec2/Final lançada.
+ *   • final do ano — não foi aprovado direto (soma anual com a Rec1 abaixo de
+ *                    mediaMinima × n: Prova Final ou Recuperação), ou
+ *                    Rec2/Final lançada.
  *
  * A média do 1º semestre usa as notas originais (sem a Rec1) — é exatamente
  * o critério que leva o aluno à Rec1.
@@ -270,9 +284,10 @@ export function recuperacaoNaDisciplina(notas = [], { mediaMinima = MEDIA_PADRAO
     const abaixo = v => v !== null && v < minima
 
     const meioAno = abaixo(mediaSemestre(lista, 1)) || temValor(lista, 'rec1')
-    // Final do ano: não atingiu a média anual e foi para a Prova Final
+    // Final do ano: não foi aprovado direto (foi para a Prova Final ou
+    // direto para a Recuperação)
     const fimAno =
-        resultadoAnual(lista, { mediaMinima: minima }).foiParaFinal ||
+        resultadoAnual(lista, { mediaMinima: minima }).situacao !== SITUACAO.APROVADO ||
         temValor(lista, 'rec2') ||
         temValor(lista, 'final')
 

@@ -453,7 +453,7 @@ verso deste.
                         </thead>
                         <tbody>${linhas}</tbody>
                     </table>
-                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge a média vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar à média mínima vezes o número de avaliações (ex.: 7 × 8 = 56 pontos).</div>
+                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
 
                     <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
                 </div>`
@@ -639,7 +639,7 @@ verso deste.
                         ${gerarLinhasDiarios(diarios)}
                     </tbody>
                 </table>
-                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge a média vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar à média mínima vezes o número de avaliações (ex.: 7 × 8 = 56 pontos).</div>
+                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
             </div>`
 
             const html = `
