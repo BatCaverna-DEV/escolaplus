@@ -123,7 +123,90 @@ export function calcularMedia(notas = [], opcoes = {}) {
     return truncarMedia(soma / avaliacoes.length)
 }
 
+/* ═════════════════════════════════════════════════════════════════════
+ * RESULTADO ANUAL E PROVA FINAL
+ * ─────────────────────────────────────────────────────────────────────
+ * Soma das notas N1..Nn (já com a Rec1). Se a soma atinge
+ * mediaMinima × n (ex.: 7 × 8 = 56) o aluno está APROVADO.
+ *
+ * Senão vai para a PROVA FINAL e precisa tirar o que falta para chegar a
+ * esse total: notaNecessaria = 56 − soma. A nota da Final é somada à soma:
+ *     soma + Final ≥ 56  → APROVADO NA FINAL  (média = (soma + Final) / n)
+ *     soma + Final < 56  → RECUPERAÇÃO
+ *
+ * Ex.: 5+7+8+9+6+6+5+4 = 51 (média 6,38) → precisa 5 na Final → 56 → média 7.
+ * A Rec2 não participa do cálculo.
+ * ═════════════════════════════════════════════════════════════════════ */
+
+export const SITUACAO = {
+    APROVADO: 'APROVADO',
+    APROVADO_FINAL: 'APROVADO NA FINAL',
+    PROVA_FINAL: 'PROVA FINAL',
+    RECUPERACAO: 'RECUPERAÇÃO',
+}
+
+const EPS = 1e-6
+const arred2 = v => Math.round(v * 100) / 100
+
 /**
+ * @returns {{
+ *   situacao: string|null,  // um dos valores de SITUACAO, ou null sem notas
+ *   media: number|null,     // média que vale: com a Final, quando ela entrou
+ *   mediaAnual: number|null,// média das N1..Nn, sem a Final
+ *   soma: number|null,      // soma das N1..Nn com a Rec1
+ *   pontosNecessarios: number|null, // mediaMinima × n (ex.: 56)
+ *   notaNecessaria: number|null,    // quanto precisa na Final (só se foi para a Final)
+ *   final: number|null,     // nota lançada na Final
+ *   foiParaFinal: boolean,
+ * }}
+ */
+export function resultadoAnual(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) {
+    const minima = Number.isFinite(Number(mediaMinima)) ? Number(mediaMinima) : MEDIA_PADRAO
+    const lista = aplicarRec1(notas, { mediaMinima: minima })
+    const avaliacoes = lista.filter(n => n.ehAvaliacao && n.valorEfetivo !== null)
+
+    const vazio = {
+        situacao: null, media: null, mediaAnual: null, soma: null,
+        pontosNecessarios: null, notaNecessaria: null, final: null, foiParaFinal: false,
+    }
+    if (!avaliacoes.length) return vazio
+
+    const qtd = avaliacoes.length
+    const soma = arred2(avaliacoes.reduce((acc, n) => acc + n.valorEfetivo, 0))
+    const pontosNecessarios = arred2(minima * qtd)
+    const mediaAnual = truncarMedia(soma / qtd)
+    const notaFinal = lista.find(n => descricaoNormalizada(n) === 'final')
+    const final = notaFinal ? valorNumerico(notaFinal.valor) : null
+
+    const base = { ...vazio, mediaAnual, soma, pontosNecessarios, final }
+
+    if (soma + EPS >= pontosNecessarios) {
+        return { ...base, situacao: SITUACAO.APROVADO, media: mediaAnual }
+    }
+
+    // Arredonda para cima: a nota necessária nunca fica abaixo do que falta
+    const notaNecessaria = Math.ceil((pontosNecessarios - soma) * 100 - EPS) / 100
+    const comFinal = { ...base, foiParaFinal: true, notaNecessaria }
+
+    if (final === null) {
+        return { ...comFinal, situacao: SITUACAO.PROVA_FINAL, media: mediaAnual }
+    }
+
+    const total = soma + final
+    return {
+        ...comFinal,
+        media: truncarMedia(total / qtd),
+        situacao: total + EPS >= pontosNecessarios ? SITUACAO.APROVADO_FINAL : SITUACAO.RECUPERACAO,
+    }
+}
+
+/** Situação aprovada (direto ou na Final). */
+export function estaAprovado(situacao) {
+    return situacao === SITUACAO.APROVADO || situacao === SITUACAO.APROVADO_FINAL
+}
+
+/**
+ * @deprecated Use resultadoAnual — esta só compara a média, sem a Prova Final.
  * Situação do aluno na disciplina a partir da média já calculada.
  * @returns {'APROVADO'|'RECUPERAÇÃO'|null}
  */
@@ -146,11 +229,11 @@ export function situacao(media, mediaMinima = MEDIA_PADRAO) {
  * disciplina, nem no meio nem no final do ano:
  *   • meio do ano  — média de N1..N4 (1º semestre) abaixo da média mínima,
  *                    ou Rec1 lançada;
- *   • final do ano — média de N5..N8 (2º semestre) abaixo da média mínima,
- *                    média final abaixo da média mínima, ou Rec2/Final lançada.
+ *   • final do ano — foi para a Prova Final (soma anual com a Rec1 abaixo de
+ *                    mediaMinima × n), ou Rec2/Final lançada.
  *
- * As médias de semestre usam as notas originais (sem a Rec1) — é exatamente
- * o critério que leva o aluno à recuperação.
+ * A média do 1º semestre usa as notas originais (sem a Rec1) — é exatamente
+ * o critério que leva o aluno à Rec1.
  *
  * EMPATE: alunos com a mesma soma dividem o mesmo lugar, e o lugar seguinte
  * continua a contagem (1º, 1º, 2º, 3º) — assim sempre há 1º, 2º e 3º lugar.
@@ -187,9 +270,9 @@ export function recuperacaoNaDisciplina(notas = [], { mediaMinima = MEDIA_PADRAO
     const abaixo = v => v !== null && v < minima
 
     const meioAno = abaixo(mediaSemestre(lista, 1)) || temValor(lista, 'rec1')
+    // Final do ano: não atingiu a média anual e foi para a Prova Final
     const fimAno =
-        abaixo(mediaSemestre(lista, 2)) ||
-        abaixo(calcularMedia(lista, { mediaMinima: minima })) ||
+        resultadoAnual(lista, { mediaMinima: minima }).foiParaFinal ||
         temValor(lista, 'rec2') ||
         temValor(lista, 'final')
 

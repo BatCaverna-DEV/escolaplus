@@ -7,7 +7,18 @@ import Turma from "../models/Turma.js"
 import Calendario from "../models/Calendario.js"
 import Diario from "../models/Diario.js"
 import Nota from "../models/Nota.js"
-import { aplicarRec1, calcularMedia, situacao, formatarMedia, MEDIA_PADRAO } from "../../shared/notas.js"
+import { aplicarRec1, resultadoAnual, formatarMedia, MEDIA_PADRAO, SITUACAO } from "../../shared/notas.js"
+
+// Texto e cor da coluna "Situação" do boletim
+function situacaoBoletim(resultado) {
+    switch (resultado.situacao) {
+        case SITUACAO.APROVADO:       return { texto: 'APROVADO', cor: '#15803d' }
+        case SITUACAO.APROVADO_FINAL: return { texto: 'APROVADO NA FINAL', cor: '#15803d' }
+        case SITUACAO.PROVA_FINAL:    return { texto: 'PROVA FINAL', cor: '#c2410c' }
+        case SITUACAO.RECUPERACAO:    return { texto: 'RECUPERAÇÃO', cor: '#b91c1c' }
+        default:                      return { texto: '-', cor: '#666' }
+    }
+}
 
 class ImpressaoController {
 
@@ -385,11 +396,11 @@ verso deste.
                     // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
                     // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
                     const notas = aplicarRec1(registros, { mediaMinima })
-                    const media = calcularMedia(registros, { mediaMinima })
-                    return { diario: d, notas, media }
+                    const resultado = resultadoAnual(registros, { mediaMinima })
+                    return { diario: d, notas, resultado }
                 }))
 
-                const linhas = diariosComNotas.map(({ diario, notas, media }) => {
+                const linhas = diariosComNotas.map(({ diario, notas, resultado }) => {
                     const colunas = todasDescricoes.map(desc => {
                         const nota = notas.find(n => n.descricao === desc)
                         if (!nota) return `<td class="nota-cell">-</td>`
@@ -399,15 +410,12 @@ verso deste.
                         }
                         return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
                     }).join('')
-                    const sit = situacao(media, mediaMinima)
-                    const mediaStr = formatarMedia(media)
-                    const aprovado = sit ?? '-'
-                    const cor = sit ? (sit === 'APROVADO' ? '#15803d' : '#b91c1c') : '#666'
+                    const sit = situacaoBoletim(resultado)
                     return `<tr>
                         <td class="diario-name">${diario.descricao}</td>
                         ${colunas}
-                        <td class="nota-cell media-cell">${mediaStr}</td>
-                        <td class="sit-cell" style="color:${cor};font-weight:700;">${aprovado}</td>
+                        <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
+                        <td class="sit-cell" style="color:${sit.cor};font-weight:700;">${sit.texto}</td>
                     </tr>`
                 }).join('')
 
@@ -445,7 +453,7 @@ verso deste.
                         </thead>
                         <tbody>${linhas}</tbody>
                     </table>
-                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.</div>
+                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge a média vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar à média mínima vezes o número de avaliações (ex.: 7 × 8 = 56 pontos).</div>
 
                     <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
                 </div>`
@@ -569,8 +577,8 @@ verso deste.
                     // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
                     // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
                     const notas = aplicarRec1(registros, { mediaMinima })
-                    const media = calcularMedia(registros, { mediaMinima })
-                    return { diario: d, notas, media, mediaMinima }
+                    const resultado = resultadoAnual(registros, { mediaMinima })
+                    return { diario: d, notas, resultado }
                 }))
                 return { matricula: m, diarios: diariosComNotas }
             }))
@@ -592,7 +600,7 @@ verso deste.
                 return pa !== pb ? pa - pb : na - nb
             })
 
-            const gerarLinhasDiarios = (diarios) => diarios.map(({ diario, notas, media, mediaMinima }) => {
+            const gerarLinhasDiarios = (diarios) => diarios.map(({ diario, notas, resultado }) => {
                 const colunas = todasDescricoes.map(desc => {
                     const nota = notas.find(n => n.descricao === desc)
                     if (!nota) return `<td class="nota-cell">-</td>`
@@ -602,16 +610,13 @@ verso deste.
                     }
                     return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
                 }).join('')
-                const sit = situacao(media, mediaMinima)
-                const mediaStr = formatarMedia(media)
-                const aprovado = sit ?? '-'
-                const corSit = sit ? (sit === 'APROVADO' ? '#15803d' : '#b91c1c') : '#666'
+                const sit = situacaoBoletim(resultado)
                 return `
                 <tr>
                     <td class="diario-name">${diario.descricao}</td>
                     ${colunas}
-                    <td class="nota-cell media-cell">${mediaStr}</td>
-                    <td class="sit-cell" style="color:${corSit}; font-weight:700;">${aprovado}</td>
+                    <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
+                    <td class="sit-cell" style="color:${sit.cor}; font-weight:700;">${sit.texto}</td>
                 </tr>`
             }).join('')
 
@@ -634,7 +639,7 @@ verso deste.
                         ${gerarLinhasDiarios(diarios)}
                     </tbody>
                 </table>
-                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.</div>
+                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge a média vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar à média mínima vezes o número de avaliações (ex.: 7 × 8 = 56 pontos).</div>
             </div>`
 
             const html = `

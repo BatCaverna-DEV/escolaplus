@@ -5,7 +5,7 @@ import { useRoute } from "vue-router";
 import { statusPadrao } from "@/services/format.js";
 import AlertMessage from "@/components/AlertMessage.vue";
 import { getUser } from "@/services/token.js";
-import { calcularMedia, aplicarRec1, MEDIA_PADRAO } from "@shared/notas.js";
+import { resultadoAnual, aplicarRec1, formatarMedia, estaAprovado, SITUACAO, MEDIA_PADRAO } from "@shared/notas.js";
 
 const usuario      = getUser()
 const ehSecretaria = Number(usuario?.categoria) === 1
@@ -142,12 +142,18 @@ async function onBlurNota(nota) {
 
 
 // ── Média ─────────────────────────────────────────────────────────
-// Usa o mesmo cálculo do boletim (shared/notas.js): média de N1..Nn, com a
-// Rec1 substituindo as notas abaixo da média que forem menores que ela.
-// Rec e Final não entram na média.
-function media(notas) {
-  const m = calcularMedia(notas, { mediaMinima: mediaMinima.value })
-  return m === null ? null : m.toFixed(2)
+// Usa o mesmo cálculo do boletim (shared/notas.js): soma de N1..Nn com a
+// Rec1; abaixo de média × n vai para a Prova Final, cuja nota entra na soma.
+function resultado(notas) {
+  return resultadoAnual(notas, { mediaMinima: mediaMinima.value })
+}
+
+// Linha abaixo da média com a situação (vazia quando aprovado direto)
+function textoSituacao(r) {
+  if (r.situacao === SITUACAO.PROVA_FINAL) return 'Prova Final'
+  if (r.situacao === SITUACAO.APROVADO_FINAL) return 'Aprovado na Final'
+  if (r.situacao === SITUACAO.RECUPERACAO) return 'Recuperação'
+  return ''
 }
 
 // Ids das notas que a Rec1 cobriu, agrupados por matrícula (uma passada só)
@@ -167,9 +173,10 @@ function ehSubstituida(matricula, nota) {
   return substituidasPorMatricula.value.get(matricula.id)?.has(nota.id) ?? false
 }
 
-function classeMedia(v) {
-  if (v === null) return 'ep-media-vazio'
-  return parseFloat(v) >= mediaMinima.value ? 'ep-media-ok' : 'ep-media-baixa'
+function classeMedia(r) {
+  if (r.situacao === null) return 'ep-media-vazio'
+  if (estaAprovado(r.situacao)) return 'ep-media-ok'
+  return r.situacao === SITUACAO.PROVA_FINAL ? 'ep-media-final' : 'ep-media-baixa'
 }
 
 // ── Helper ────────────────────────────────────────────────────────
@@ -374,9 +381,10 @@ onMounted(async () => {
 
                   <!-- Coluna: média -->
                   <td class="text-center ep-col-media">
-                    <div :class="['ep-media', classeMedia(media(m.notas))]">
+                    <div v-for="r in [resultado(m.notas)]" :key="m.id" :class="['ep-media', classeMedia(r)]">
                       <span class="ep-media-label">Média</span>
-                      <span class="ep-media-valor">{{ media(m.notas) ?? '—' }}</span>
+                      <span class="ep-media-valor">{{ r.media === null ? '—' : formatarMedia(r.media) }}</span>
+                      <span v-if="textoSituacao(r)" class="ep-media-situacao">{{ textoSituacao(r) }}</span>
                     </div>
                   </td>
 
@@ -523,5 +531,7 @@ onMounted(async () => {
 
 .ep-media-ok    { background: #d1fae5; color: #065f46; }
 .ep-media-baixa { background: #fee2e2; color: #991b1b; }
+.ep-media-final { background: #ffedd5; color: #9a3412; }
+.ep-media-situacao { display: block; font-size: .65rem; font-weight: 600; line-height: 1.2; }
 .ep-media-vazio { background: #f1f5f9; color: #94a3b8; }
 </style>
