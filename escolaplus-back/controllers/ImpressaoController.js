@@ -20,6 +20,15 @@ function situacaoBoletim(resultado) {
     }
 }
 
+// Somatório exibido no boletim: notas do ano (com a Rec1) e, se lançada, a Prova Final
+function somaBoletim(resultado) {
+    if (resultado.soma === null) return '-'
+    const total = resultado.foiParaFinal && resultado.final !== null
+        ? resultado.soma + resultado.final
+        : resultado.soma
+    return formatarMedia(Math.round(total * 100) / 100)
+}
+
 class ImpressaoController {
 
     ficha = async function (req, res) {
@@ -414,6 +423,7 @@ verso deste.
                     return `<tr>
                         <td class="diario-name">${diario.descricao}</td>
                         ${colunas}
+                        <td class="nota-cell soma-cell">${somaBoletim(resultado)}</td>
                         <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
                         <td class="sit-cell" style="color:${sit.cor};font-weight:700;">${sit.texto}</td>
                     </tr>`
@@ -447,13 +457,14 @@ verso deste.
                             <tr>
                                 <th class="diario-name">Diário / Disciplina</th>
                                 ${todasDescricoes.map(d => `<th class="nota-cell">${d}</th>`).join('')}
+                                <th class="nota-cell soma-cell">Soma</th>
                                 <th class="nota-cell media-cell">Média</th>
                                 <th class="sit-cell">Situação</th>
                             </tr>
                         </thead>
                         <tbody>${linhas}</tbody>
                     </table>
-                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
+                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Soma: total das notas do ano (já com a Rec1) e, quando lançada, da Prova Final.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
 
                     <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
                 </div>`
@@ -518,6 +529,7 @@ verso deste.
                     .diario-name { text-align:left; min-width:30mm; }
                     .nota-cell { text-align:center; min-width:12mm; }
                     .media-cell { font-weight:700; background:#fef9c3 !important; }
+                    .soma-cell { font-weight:700; }
                     .nota-sub { color:#1d4ed8; font-weight:700; background:#eff6ff !important; }
                     .legenda { margin-top:2mm; font-size:7.5pt; color:#555; font-style:italic; }
                     .sit-cell { text-align:center; min-width:22mm; font-size:8.5pt; }
@@ -615,7 +627,8 @@ verso deste.
                 <tr>
                     <td class="diario-name">${diario.descricao}</td>
                     ${colunas}
-                    <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
+                    <td class="nota-cell soma-cell">${somaBoletim(resultado)}</td>
+                        <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
                     <td class="sit-cell" style="color:${sit.cor}; font-weight:700;">${sit.texto}</td>
                 </tr>`
             }).join('')
@@ -631,7 +644,8 @@ verso deste.
                         <tr>
                             <th class="diario-name">Diário / Disciplina</th>
                             ${todasDescricoes.map(d => `<th class="nota-cell">${d}</th>`).join('')}
-                            <th class="nota-cell media-cell">Média</th>
+                            <th class="nota-cell soma-cell">Soma</th>
+                                <th class="nota-cell media-cell">Média</th>
                             <th class="sit-cell">Situação</th>
                         </tr>
                     </thead>
@@ -639,7 +653,7 @@ verso deste.
                         ${gerarLinhasDiarios(diarios)}
                     </tbody>
                 </table>
-                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
+                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Soma: total das notas do ano (já com a Rec1) e, quando lançada, da Prova Final.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
             </div>`
 
             const html = `
@@ -743,6 +757,7 @@ verso deste.
                     .diario-name { text-align: left; min-width: 30mm; }
                     .nota-cell { text-align: center; min-width: 12mm; }
                     .media-cell { font-weight: 700; background: #fef9c3 !important; }
+                    .soma-cell { font-weight: 700; }
                     .nota-sub { color: #1d4ed8; font-weight: 700; background: #eff6ff !important; }
                     .legenda { margin-top: 2mm; font-size: 7.5pt; color: #555; font-style: italic; }
                     .sit-cell { text-align: center; min-width: 22mm; font-size: 8.5pt; }
