@@ -29,6 +29,195 @@ function somaBoletim(resultado) {
     return formatarMedia(Math.round(total * 100) / 100)
 }
 
+// ---------------------------------------------------------------------------
+// Boletim: layout único, usado tanto no boletim individual quanto no da turma
+// ---------------------------------------------------------------------------
+
+const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(2).replace('.', ',') : '-'
+
+// Ordena as colunas de notas: N1..N8, Rec1, Rec2, Final
+function ordenarDescricoes(descricoes) {
+    const ordem = (s) => {
+        const m = s.match(/^([A-Za-z]+)(\d*)$/)
+        const prefixos = ['N', 'Rec', 'Final']
+        const pi = prefixos.findIndex(p => m && m[1].toLowerCase() === p.toLowerCase())
+        return [(pi >= 0 ? pi : 99), parseInt(m?.[2] || '0')]
+    }
+    return [...new Set(descricoes)].sort((a, b) => {
+        const [pa, na] = ordem(a)
+        const [pb, nb] = ordem(b)
+        return pa !== pb ? pa - pb : na - nb
+    })
+}
+
+// Notas e resultado anual de cada diário da matrícula
+async function notasDaMatricula(matricula, diarios) {
+    const mediaMinima = Number(matricula.turma?.calendario?.media) || MEDIA_PADRAO
+    return Promise.all(diarios.map(async d => {
+        const registros = await Nota.findAll({
+            where: { diario_id: d.id, matricula_id: matricula.id },
+            order: [['semestre', 'ASC'], ['ordem', 'ASC']]
+        })
+        // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
+        // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
+        const notas = aplicarRec1(registros, { mediaMinima })
+        const resultado = resultadoAnual(registros, { mediaMinima })
+        return { diario: d, notas, resultado }
+    }))
+}
+
+// Uma página de boletim (um aluno em uma turma)
+function paginaBoletim({ escola, aluno, matricula, diarios, descricoes }) {
+    const linhas = diarios.map(({ diario, notas, resultado }) => {
+        const colunas = descricoes.map(desc => {
+            const nota = notas.find(n => n.descricao === desc)
+            if (!nota) return `<td class="nota-cell">-</td>`
+            // Nota coberta pela Rec1: mostra o valor lançado e sinaliza
+            if (nota.substituida) {
+                return `<td class="nota-cell nota-sub" title="Nota mantida. A Rec1 (${formatarNota(nota.valorEfetivo)}) foi considerada em seu lugar no cálculo da média.">${formatarNota(nota.valorOriginal)}*</td>`
+            }
+            return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
+        }).join('')
+        const sit = situacaoBoletim(resultado)
+        return `<tr>
+            <td class="diario-name">${diario.descricao}</td>
+            ${colunas}
+            <td class="nota-cell soma-cell">${somaBoletim(resultado)}</td>
+            <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
+            <td class="sit-cell" style="color:${sit.cor};font-weight:700;">${sit.texto}</td>
+        </tr>`
+    }).join('')
+
+    return `
+    <div class="aluno-page">
+        <header class="header">
+            <div class="logoBox" role="img" aria-label="Logo"></div>
+            <div class="headerText">
+                <div class="org">${escola.nome}</div>
+                <div class="dept">${escola.endereco} - ${escola.bairro}</div>
+                <div class="dept">${escola.cidade} - ${escola.estado}</div>
+                <div class="dept">E-mail: ${escola.email} | Tel: ${escola.telefone}</div>
+                <div class="docTitle">Boletim Escolar</div>
+            </div>
+            <img class="foto-aluno" src="${aluno.foto}" alt="Foto">
+        </header>
+
+        <div class="aluno-info">
+            <div class="field">Nome: <span>${aluno.nome}</span></div>
+            <div class="field">Nascimento: <span>${dataBrasil(aluno.nascimento)}</span></div>
+            <div class="field">Turma: <span>${matricula.turma.descricao}</span></div>
+            <div class="field">Matrícula: <span>${matricula.matricula}</span></div>
+            <div class="field">Mãe: <span>${aluno.mae || '-'}</span></div>
+            <div class="field">Pai: <span>${aluno.pai || '-'}</span></div>
+        </div>
+
+        <table class="notas-table">
+            <thead>
+                <tr>
+                    <th class="diario-name">Diário / Disciplina</th>
+                    ${descricoes.map(d => `<th class="nota-cell">${d}</th>`).join('')}
+                    <th class="nota-cell soma-cell">Soma</th>
+                    <th class="nota-cell media-cell">Média</th>
+                    <th class="sit-cell">Situação</th>
+                </tr>
+            </thead>
+            <tbody>${linhas}</tbody>
+        </table>
+        <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Soma: total das notas do ano (já com a Rec1) e, quando lançada, da Prova Final.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
+
+        <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
+    </div>`
+}
+
+// Documento completo com uma ou mais páginas de boletim
+function documentoBoletim({ escola, titulo, paginas }) {
+    return `<!DOCTYPE html>
+    <html lang="pt-br">
+    <head>
+        <meta charset="UTF-8">
+        <title>${titulo}</title>
+        <style>
+            * { box-sizing: border-box; }
+            body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10pt; }
+            .aluno-page {
+                width: 297mm;
+                min-height: 210mm;
+                margin: 0 auto;
+                background: #fff;
+                padding: 10mm 12mm;
+                page-break-after: always;
+            }
+            .aluno-page:last-child { page-break-after: avoid; }
+            .header {
+                display: grid;
+                grid-template-columns: 22mm 1fr 28mm;
+                gap: 8mm;
+                align-items: center;
+                padding-bottom: 5mm;
+                border-bottom: 2px solid #111;
+                margin-bottom: 6mm;
+            }
+            /* O logo entra UMA vez aqui, e nao um <img> por aluno: numa turma de 21
+               alunos isso reduz o HTML em ~3 MB e evita o timeout do Puppeteer. */
+            .logoBox {
+                width:22mm; height:22mm; border:1px solid #111; border-radius:3mm; overflow:hidden;
+                background-image:url('${escola.logo}');
+                background-size:cover;
+                background-position:center;
+            }
+            .headerText .org { font-weight:700; font-size:13pt; line-height:1.1; text-transform:uppercase; }
+            .headerText .dept { margin-top:2mm; font-size:9pt; }
+            .headerText .docTitle { margin-top:3mm; font-weight:700; font-size:11pt; text-transform:uppercase; }
+            .foto-aluno { width:28mm; height:35mm; object-fit:cover; border-radius:2mm; border:1px solid #ccc; }
+            .aluno-info {
+                display: grid;
+                grid-template-columns: 1fr 1fr 1fr;
+                gap: 4px 12px;
+                margin-bottom: 5mm;
+                padding: 4mm 5mm;
+                border: 1px solid #ddd;
+                border-radius: 3mm;
+                background: #fafafa;
+            }
+            .aluno-info .field { font-size:9pt; }
+            .aluno-info .field span { font-weight:600; }
+            .notas-table { width:100%; border-collapse:collapse; font-size:9pt; }
+            .notas-table th { background:#dbeafe; border:1px solid #93c5fd; padding:3px 6px; text-align:center; font-weight:700; }
+            .notas-table td { border:1px solid #e2e8f0; padding:3px 6px; }
+            .notas-table tbody tr:nth-child(even) { background:#f8fafc; }
+            .diario-name { text-align:left; min-width:30mm; }
+            .nota-cell { text-align:center; min-width:12mm; }
+            .media-cell { font-weight:700; background:#fef9c3 !important; }
+            .soma-cell { font-weight:700; }
+            .nota-sub { color:#1d4ed8; font-weight:700; background:#eff6ff !important; }
+            .legenda { margin-top:2mm; font-size:7.5pt; color:#555; font-style:italic; }
+            .sit-cell { text-align:center; min-width:22mm; font-size:8.5pt; }
+            .rodape { margin-top:8mm; text-align:center; font-size:8pt; color:#666; border-top:1px solid #ddd; padding-top:3mm; }
+        </style>
+    </head>
+    <body>${paginas.join('')}</body>
+    </html>`
+}
+
+// Gera o PDF (A4 paisagem) a partir do HTML do boletim
+async function pdfBoletim(html) {
+    const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+    try {
+        const page = await browser.newPage()
+        // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
+        // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
+        await page.setContent(html, { waitUntil: 'load', timeout: 120000 })
+        return await page.pdf({
+            format: 'A4',
+            landscape: true,
+            printBackground: true,
+            margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
+        })
+    } finally {
+        await browser.close()
+    }
+}
+
 class ImpressaoController {
 
     ficha = async function (req, res) {
@@ -357,9 +546,8 @@ verso deste.
     }//Fim do Imprimir
 
     boletimTurma = async function (req, res) {
-        const escola = await Escola.findOne()
-        let browser;
         try {
+            const escola = await Escola.findOne()
             const turmaId = req.params.id
             const matriculas = await Matricula.findAll({
                 where: { turma_id: turmaId, status: 1 },
@@ -377,179 +565,19 @@ verso deste.
 
             const diariosDaTurma = await Diario.findAll({ where: { turma_id: turmaId } })
 
-            // Coleta todas as descricoes de notas para montar colunas dinamicamente (mesma lógica do boletim individual)
-            const primeiraMatricula = matriculas[0]
-            const notasExemplo = await Nota.findAll({ where: { matricula_id: primeiraMatricula.id } })
-            const todasDescricoes = [...new Set(notasExemplo.map(n => n.descricao))].sort((a, b) => {
-                const ordem = (s) => {
-                    const m = s.match(/^([A-Za-z]+)(\d*)$/)
-                    const prefixos = ['N', 'Rec', 'Final']
-                    const pi = prefixos.findIndex(p => m && m[1].toLowerCase() === p.toLowerCase())
-                    return [(pi >= 0 ? pi : 99), parseInt(m?.[2] || '0')]
-                }
-                const [pa, na] = ordem(a)
-                const [pb, nb] = ordem(b)
-                return pa !== pb ? pa - pb : na - nb
-            })
+            // Colunas de notas a partir do primeiro aluno, para todas as páginas ficarem iguais
+            const notasExemplo = await Nota.findAll({ where: { matricula_id: matriculas[0].id } })
+            const descricoes = ordenarDescricoes(notasExemplo.map(n => n.descricao))
 
-            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(2).replace('.', ',') : '-'
+            const paginas = await Promise.all(matriculas.map(async matricula => paginaBoletim({
+                escola,
+                aluno: matricula.aluno,
+                matricula,
+                diarios: await notasDaMatricula(matricula, diariosDaTurma),
+                descricoes,
+            })))
 
-            const gerarBlocoAluno = async (matricula) => {
-                const aluno = matricula.aluno
-                const mediaMinima = Number(matricula.turma?.calendario?.media) || MEDIA_PADRAO
-                const diariosComNotas = await Promise.all(diariosDaTurma.map(async d => {
-                    const registros = await Nota.findAll({
-                        where: { diario_id: d.id, matricula_id: matricula.id },
-                        order: [['semestre', 'ASC'], ['ordem', 'ASC']]
-                    })
-                    // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
-                    // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
-                    const notas = aplicarRec1(registros, { mediaMinima })
-                    const resultado = resultadoAnual(registros, { mediaMinima })
-                    return { diario: d, notas, resultado }
-                }))
-
-                const linhas = diariosComNotas.map(({ diario, notas, resultado }) => {
-                    const colunas = todasDescricoes.map(desc => {
-                        const nota = notas.find(n => n.descricao === desc)
-                        if (!nota) return `<td class="nota-cell">-</td>`
-                        // Nota coberta pela Rec1: mostra o valor que valeu no cálculo e sinaliza
-                        if (nota.substituida) {
-                            return `<td class="nota-cell nota-sub" title="Nota mantida. A Rec1 (${formatarNota(nota.valorEfetivo)}) foi considerada em seu lugar no cálculo da média.">${formatarNota(nota.valorOriginal)}*</td>`
-                        }
-                        return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
-                    }).join('')
-                    const sit = situacaoBoletim(resultado)
-                    return `<tr>
-                        <td class="diario-name">${diario.descricao}</td>
-                        ${colunas}
-                        <td class="nota-cell soma-cell">${somaBoletim(resultado)}</td>
-                        <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
-                        <td class="sit-cell" style="color:${sit.cor};font-weight:700;">${sit.texto}</td>
-                    </tr>`
-                }).join('')
-
-                return `
-                <div class="aluno-page">
-                    <header class="header">
-                        <div class="logoBox" role="img" aria-label="Logo"></div>
-                        <div class="headerText">
-                            <div class="org">${escola.nome}</div>
-                            <div class="dept">${escola.endereco} - ${escola.bairro}</div>
-                            <div class="dept">${escola.cidade} - ${escola.estado}</div>
-                            <div class="dept">E-mail: ${escola.email} | Tel: ${escola.telefone}</div>
-                            <div class="docTitle">Boletim Escolar</div>
-                        </div>
-                        <img class="foto-aluno" src="${aluno.foto}" alt="Foto">
-                    </header>
-
-                    <div class="aluno-info">
-                        <div class="field">Nome: <span>${aluno.nome}</span></div>
-                        <div class="field">Nascimento: <span>${dataBrasil(aluno.nascimento)}</span></div>
-                        <div class="field">Turma: <span>${matricula.turma.descricao}</span></div>
-                        <div class="field">Matrícula: <span>${matricula.matricula}</span></div>
-                        <div class="field">Mãe: <span>${aluno.mae || '-'}</span></div>
-                        <div class="field">Pai: <span>${aluno.pai || '-'}</span></div>
-                    </div>
-
-                    <table class="notas-table">
-                        <thead>
-                            <tr>
-                                <th class="diario-name">Diário / Disciplina</th>
-                                ${todasDescricoes.map(d => `<th class="nota-cell">${d}</th>`).join('')}
-                                <th class="nota-cell soma-cell">Soma</th>
-                                <th class="nota-cell media-cell">Média</th>
-                                <th class="sit-cell">Situação</th>
-                            </tr>
-                        </thead>
-                        <tbody>${linhas}</tbody>
-                    </table>
-                    <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Soma: total das notas do ano (já com a Rec1) e, quando lançada, da Prova Final.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
-
-                    <div class="rodape">${escola.nome} &nbsp;|&nbsp; Documento gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
-                </div>`
-            }
-
-            const blocos = await Promise.all(matriculas.map(gerarBlocoAluno))
-
-            const html = `<!DOCTYPE html>
-            <html lang="pt-br">
-            <head>
-                <meta charset="UTF-8">
-                <title>Boletins da Turma</title>
-                <style>
-                    * { box-sizing: border-box; }
-                    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10pt; }
-                    .aluno-page {
-                        width: 297mm;
-                        min-height: 210mm;
-                        margin: 0 auto;
-                        background: #fff;
-                        padding: 10mm 12mm;
-                        page-break-after: always;
-                    }
-                    .aluno-page:last-child { page-break-after: avoid; }
-                    .header {
-                        display: grid;
-                        grid-template-columns: 22mm 1fr 28mm;
-                        gap: 8mm;
-                        align-items: center;
-                        padding-bottom: 5mm;
-                        border-bottom: 2px solid #111;
-                        margin-bottom: 6mm;
-                    }
-                    /* O logo entra UMA vez aqui, e nao um <img> por aluno: numa turma de 21
-                       alunos isso reduz o HTML em ~3 MB e evita o timeout do Puppeteer. */
-                    .logoBox {
-                        width:22mm; height:22mm; border:1px solid #111; border-radius:3mm; overflow:hidden;
-                        background-image:url('${escola.logo}');
-                        background-size:cover;
-                        background-position:center;
-                    }
-                    .headerText .org { font-weight:700; font-size:13pt; line-height:1.1; text-transform:uppercase; }
-                    .headerText .dept { margin-top:2mm; font-size:9pt; }
-                    .headerText .docTitle { margin-top:3mm; font-weight:700; font-size:11pt; text-transform:uppercase; }
-                    .foto-aluno { width:28mm; height:35mm; object-fit:cover; border-radius:2mm; border:1px solid #ccc; }
-                    .aluno-info {
-                        display: grid;
-                        grid-template-columns: 1fr 1fr 1fr;
-                        gap: 4px 12px;
-                        margin-bottom: 5mm;
-                        padding: 4mm 5mm;
-                        border: 1px solid #ddd;
-                        border-radius: 3mm;
-                        background: #fafafa;
-                    }
-                    .aluno-info .field { font-size:9pt; }
-                    .aluno-info .field span { font-weight:600; }
-                    .notas-table { width:100%; border-collapse:collapse; font-size:9pt; }
-                    .notas-table th { background:#dbeafe; border:1px solid #93c5fd; padding:3px 6px; text-align:center; font-weight:700; }
-                    .notas-table td { border:1px solid #e2e8f0; padding:3px 6px; }
-                    .notas-table tbody tr:nth-child(even) { background:#f8fafc; }
-                    .diario-name { text-align:left; min-width:30mm; }
-                    .nota-cell { text-align:center; min-width:12mm; }
-                    .media-cell { font-weight:700; background:#fef9c3 !important; }
-                    .soma-cell { font-weight:700; }
-                    .nota-sub { color:#1d4ed8; font-weight:700; background:#eff6ff !important; }
-                    .legenda { margin-top:2mm; font-size:7.5pt; color:#555; font-style:italic; }
-                    .sit-cell { text-align:center; min-width:22mm; font-size:8.5pt; }
-                    .rodape { margin-top:8mm; text-align:center; font-size:8pt; color:#666; border-top:1px solid #ddd; padding-top:3mm; }
-                </style>
-            </head>
-            <body>${blocos.join('')}</body>
-            </html>`
-
-            browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
-            const page = await browser.newPage()
-            // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
-            // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
-            await page.setContent(html, { waitUntil: 'load', timeout: 120000 })
-            const pdfBuffer = await page.pdf({
-                format: 'A4',
-                landscape: true,
-                printBackground: true,
-                margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
-            })
+            const pdfBuffer = await pdfBoletim(documentoBoletim({ escola, titulo: 'Boletins da Turma', paginas }))
 
             res.setHeader('Content-Type', 'application/pdf')
             res.setHeader('Content-Disposition', `attachment; filename="boletins-turma.pdf"`)
@@ -557,15 +585,12 @@ verso deste.
         } catch (err) {
             console.error(err)
             res.status(500).json({ erro: 'Falha ao gerar boletins da turma' })
-        } finally {
-            if (browser) await browser.close()
         }
     }
 
     boletim = async function (req, res) {
-        const escola = await Escola.findOne()
-        let browser;
         try {
+            const escola = await Escola.findOne()
             const id = req.params.id
             const aluno = await Aluno.findByPk(id)
             if (!aluno) return res.status(404).json({ erro: 'Aluno não encontrado' })
@@ -577,245 +602,19 @@ verso deste.
                     include: [{ model: Calendario, as: 'calendario' }],
                 }],
             })
+            if (!matriculas.length) return res.status(404).json({ erro: 'Aluno sem matrícula ativa' })
 
-            const turmasComDiarios = await Promise.all(matriculas.map(async m => {
-                const mediaMinima = Number(m.turma?.calendario?.media) || MEDIA_PADRAO
-                const diarios = await Diario.findAll({ where: { turma_id: m.turma_id } })
-                const diariosComNotas = await Promise.all(diarios.map(async d => {
-                    const registros = await Nota.findAll({
-                        where: { diario_id: d.id, matricula_id: m.id },
-                        order: [['semestre', 'ASC'], ['ordem', 'ASC']]
-                    })
-                    // A Rec1 substitui, apenas no cálculo, as notas do semestre 1 que
-                    // ficaram abaixo da média E abaixo dela própria. O banco não é alterado.
-                    const notas = aplicarRec1(registros, { mediaMinima })
-                    const resultado = resultadoAnual(registros, { mediaMinima })
-                    return { diario: d, notas, resultado }
-                }))
-                return { matricula: m, diarios: diariosComNotas }
+            // Mesmo layout do boletim da turma: uma página por matrícula ativa
+            const paginas = await Promise.all(matriculas.map(async matricula => {
+                const diarios = await notasDaMatricula(
+                    matricula,
+                    await Diario.findAll({ where: { turma_id: matricula.turma_id } })
+                )
+                const descricoes = ordenarDescricoes(diarios.flatMap(d => d.notas.map(n => n.descricao)))
+                return paginaBoletim({ escola, aluno, matricula, diarios, descricoes })
             }))
 
-            const formatarNota = v => v !== null && v !== undefined ? parseFloat(v).toFixed(2).replace('.', ',') : '-'
-
-            // Coleta todos os descricaos de notas distintos para montar colunas dinamicamente
-            const todasDescricoes = [...new Set(
-                turmasComDiarios.flatMap(t => t.diarios.flatMap(d => d.notas.map(n => n.descricao)))
-            )].sort((a, b) => {
-                const ordem = (s) => {
-                    const m = s.match(/^([A-Za-z]+)(\d*)$/)
-                    const prefixos = ['N', 'Rec', 'Final']
-                    const pi = prefixos.findIndex(p => m && m[1].toLowerCase() === p.toLowerCase())
-                    return [(pi >= 0 ? pi : 99), parseInt(m?.[2] || '0')]
-                }
-                const [pa, na] = ordem(a)
-                const [pb, nb] = ordem(b)
-                return pa !== pb ? pa - pb : na - nb
-            })
-
-            const gerarLinhasDiarios = (diarios) => diarios.map(({ diario, notas, resultado }) => {
-                const colunas = todasDescricoes.map(desc => {
-                    const nota = notas.find(n => n.descricao === desc)
-                    if (!nota) return `<td class="nota-cell">-</td>`
-                    // Nota coberta pela Rec1: mostra o valor que valeu no cálculo e sinaliza
-                    if (nota.substituida) {
-                        return `<td class="nota-cell nota-sub" title="Nota mantida. A Rec1 (${formatarNota(nota.valorEfetivo)}) foi considerada em seu lugar no cálculo da média.">${formatarNota(nota.valorOriginal)}*</td>`
-                    }
-                    return `<td class="nota-cell">${formatarNota(nota.valor)}</td>`
-                }).join('')
-                const sit = situacaoBoletim(resultado)
-                return `
-                <tr>
-                    <td class="diario-name">${diario.descricao}</td>
-                    ${colunas}
-                    <td class="nota-cell soma-cell">${somaBoletim(resultado)}</td>
-                        <td class="nota-cell media-cell">${formatarMedia(resultado.media)}</td>
-                    <td class="sit-cell" style="color:${sit.cor}; font-weight:700;">${sit.texto}</td>
-                </tr>`
-            }).join('')
-
-            const gerarBlocoMatricula = ({ matricula, diarios }) => `
-            <div class="turma-block">
-                <div class="turma-header">
-                    <span>Turma: <strong>${matricula.turma.descricao}</strong></span>
-                    <span>Matrícula: <strong>${matricula.matricula}</strong></span>
-                </div>
-                <table class="notas-table">
-                    <thead>
-                        <tr>
-                            <th class="diario-name">Diário / Disciplina</th>
-                            ${todasDescricoes.map(d => `<th class="nota-cell">${d}</th>`).join('')}
-                            <th class="nota-cell soma-cell">Soma</th>
-                                <th class="nota-cell media-cell">Média</th>
-                            <th class="sit-cell">Situação</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${gerarLinhasDiarios(diarios)}
-                    </tbody>
-                </table>
-                <div class="legenda">* Nota recuperada: por ficar abaixo da média e abaixo da Rec1, a Rec1 foi considerada em seu lugar no cálculo da média. O valor lançado é o exibido acima.<br>Soma: total das notas do ano (já com a Rec1) e, quando lançada, da Prova Final.<br>Prova Final: quem não atinge 56 pontos no ano (7 × 8) mas tem ao menos 46 vai para a Final, cuja nota é somada às notas do ano; é aprovado se o total chegar a 56. Abaixo de 46 pontos, vai direto para a Recuperação.</div>
-            </div>`
-
-            const html = `
-            <!DOCTYPE html>
-            <html lang="pt-br">
-            <head>
-                <meta charset="UTF-8">
-                <title>Boletim</title>
-                <style>
-                    * { box-sizing: border-box; }
-                    body {
-                        margin: 0;
-                        font-family: Arial, Helvetica, sans-serif;
-                        color: #111;
-                        font-size: 10pt;
-                    }
-                    .page {
-                        width: 297mm;
-                        min-height: 210mm;
-                        margin: 0 auto;
-                        background: #fff;
-                        padding: 10mm 12mm;
-                    }
-                    .header {
-                        display: grid;
-                        grid-template-columns: 22mm 1fr 28mm;
-                        gap: 8mm;
-                        align-items: center;
-                        padding-bottom: 6mm;
-                        border-bottom: 2px solid #111;
-                        margin-bottom: 8mm;
-                    }
-                    .logoBox {
-                        width: 22mm;
-                        height: 22mm;
-                        border: 1px solid #111;
-                        border-radius: 3mm;
-                        overflow: hidden;
-                    }
-                    .logoBox img { width: 100%; height: 100%; object-fit: cover; }
-                    .headerText .org {
-                        font-weight: 700;
-                        font-size: 13pt;
-                        line-height: 1.1;
-                        text-transform: uppercase;
-                    }
-                    .headerText .dept { margin-top: 2mm; font-size: 9pt; }
-                    .headerText .docTitle {
-                        margin-top: 3mm;
-                        font-weight: 700;
-                        font-size: 11pt;
-                        letter-spacing: .4px;
-                        text-transform: uppercase;
-                    }
-                    .foto-aluno {
-                        width: 28mm;
-                        height: 35mm;
-                        object-fit: cover;
-                        border-radius: 2mm;
-                        border: 1px solid #ccc;
-                    }
-                    .aluno-info {
-                        display: grid;
-                        grid-template-columns: 1fr 1fr;
-                        gap: 4px 12px;
-                        margin-bottom: 6mm;
-                        padding: 5mm;
-                        border: 1px solid #ddd;
-                        border-radius: 3mm;
-                        background: #fafafa;
-                    }
-                    .aluno-info .field { font-size: 9pt; }
-                    .aluno-info .field span { font-weight: 600; }
-                    .turma-block { margin-bottom: 8mm; }
-                    .turma-header {
-                        display: flex;
-                        justify-content: space-between;
-                        background: #1e40af;
-                        color: #fff;
-                        padding: 3mm 5mm;
-                        border-radius: 2mm 2mm 0 0;
-                        font-size: 10pt;
-                    }
-                    .notas-table {
-                        width: 100%;
-                        border-collapse: collapse;
-                        font-size: 9pt;
-                    }
-                    .notas-table th {
-                        background: #dbeafe;
-                        border: 1px solid #93c5fd;
-                        padding: 3px 6px;
-                        text-align: center;
-                        font-weight: 700;
-                    }
-                    .notas-table td {
-                        border: 1px solid #e2e8f0;
-                        padding: 3px 6px;
-                    }
-                    .notas-table tbody tr:nth-child(even) { background: #f8fafc; }
-                    .diario-name { text-align: left; min-width: 30mm; }
-                    .nota-cell { text-align: center; min-width: 12mm; }
-                    .media-cell { font-weight: 700; background: #fef9c3 !important; }
-                    .soma-cell { font-weight: 700; }
-                    .nota-sub { color: #1d4ed8; font-weight: 700; background: #eff6ff !important; }
-                    .legenda { margin-top: 2mm; font-size: 7.5pt; color: #555; font-style: italic; }
-                    .sit-cell { text-align: center; min-width: 22mm; font-size: 8.5pt; }
-                    .rodape {
-                        margin-top: 12mm;
-                        text-align: center;
-                        font-size: 8pt;
-                        color: #666;
-                        border-top: 1px solid #ddd;
-                        padding-top: 4mm;
-                    }
-                </style>
-            </head>
-            <body>
-                <div class="page">
-                    <header class="header">
-                        <div class="logoBox">
-                            <img src="${escola.logo}" alt="Logo">
-                        </div>
-                        <div class="headerText">
-                            <div class="org">${escola.nome}</div>
-                            <div class="dept">${escola.endereco} - ${escola.bairro}</div>
-                            <div class="dept">${escola.cidade} - ${escola.estado}</div>
-                            <div class="dept">E-mail: ${escola.email} | Tel: ${escola.telefone}</div>
-                            <div class="docTitle">Boletim Escolar</div>
-                        </div>
-                        <img class="foto-aluno" src="${aluno.foto}" alt="Foto do aluno">
-                    </header>
-
-                    <div class="aluno-info">
-                        <div class="field">Nome: <span>${aluno.nome}</span></div>
-                        <div class="field">Nascimento: <span>${dataBrasil(aluno.nascimento)}</span></div>
-                        <div class="field">Mãe: <span>${aluno.mae || '-'}</span></div>
-                        <div class="field">Pai: <span>${aluno.pai || '-'}</span></div>
-                        <div class="field">Cidade: <span>${aluno.cidade || '-'} - ${aluno.estado || ''}</span></div>
-                        <div class="field">Telefone: <span>${aluno.telefone1 || '-'}</span></div>
-                    </div>
-
-                    ${turmasComDiarios.map(gerarBlocoMatricula).join('')}
-
-                    <div class="rodape">
-                        Documento gerado em ${new Date().toLocaleDateString('pt-BR')} &nbsp;|&nbsp; ${escola.nome}
-                    </div>
-                </div>
-            </body>
-            </html>`
-
-            browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
-            const page = await browser.newPage()
-            // Todas as imagens sao data: URI — nao ha rede para ficar ociosa.
-            // 'load' ja garante a decodificacao; o timeout explicito substitui o default de 30s.
-            await page.setContent(html, { waitUntil: 'load', timeout: 120000 })
-            const pdfBuffer = await page.pdf({
-                format: 'A4',
-                landscape: true,
-                printBackground: true,
-                margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
-            })
+            const pdfBuffer = await pdfBoletim(documentoBoletim({ escola, titulo: 'Boletim', paginas }))
 
             res.setHeader('Content-Type', 'application/pdf')
             res.setHeader('Content-Disposition', `attachment; filename="boletim-${aluno.nome}.pdf"`)
@@ -823,8 +622,6 @@ verso deste.
         } catch (err) {
             console.error(err)
             res.status(500).json({ erro: 'Falha ao gerar boletim' })
-        } finally {
-            if (browser) await browser.close()
         }
     }
 
