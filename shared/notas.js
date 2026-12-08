@@ -18,7 +18,7 @@
  * A substituição é APENAS de cálculo — o valor original permanece intacto no
  * banco e continua disponível em `valorOriginal` para exibição.
  *
- * A Rec2 ainda não participa do cálculo (comportamento preservado).
+ * A Rec2 não entra na média: ela é um veredito de fim de ano (ver abaixo).
  */
 
 /** Notas de avaliação seguem o padrão N1, N2, ... Nn. */
@@ -124,7 +124,7 @@ export function calcularMedia(notas = [], opcoes = {}) {
 }
 
 /* ═════════════════════════════════════════════════════════════════════
- * RESULTADO ANUAL E PROVA FINAL
+ * RESULTADO ANUAL, PROVA FINAL E RECUPERAÇÃO 2
  * ─────────────────────────────────────────────────────────────────────
  * Soma das notas N1..Nn (já com a Rec1). Se a soma atinge
  * mediaMinima × n (ex.: 7 × 8 = 56) o aluno está APROVADO.
@@ -140,7 +140,20 @@ export function calcularMedia(notas = [], opcoes = {}) {
  *
  * Ex.: soma 51 (média 6,37) → precisa 5 na Final → 56 → média 7.
  *      soma 45             → RECUPERAÇÃO direto.
- * A Rec2 não participa do cálculo.
+ *
+ * REGRA DA RECUPERAÇÃO 2
+ * ----------------------
+ * A Rec2 é a última instância do ano e decide sozinha:
+ *
+ *     Rec2 ≥ mediaMinima → APROVADO NA REC2
+ *     Rec2 < mediaMinima → REPROVADO
+ *
+ * Ela prevalece sobre a Prova Final: uma Rec2 lançada decide o ano mesmo
+ * com a Final ainda em branco. O que a Rec2 nunca faz é rebaixar quem já
+ * passou — aprovado direto ou aprovado na Final, a aprovação se mantém,
+ * qualquer que seja a Rec2 (mesma invariante da Rec1).
+ *
+ * A Rec2 não entra na soma nem na média: é um veredito, não uma avaliação.
  * ═════════════════════════════════════════════════════════════════════ */
 
 /** Média mínima para ter direito à Prova Final: 46 pontos ÷ 8 avaliações. */
@@ -149,12 +162,22 @@ export const MEDIA_MINIMA_PROVA_FINAL = 46 / 8
 export const SITUACAO = {
     APROVADO: 'APROVADO',
     APROVADO_FINAL: 'APROVADO NA FINAL',
+    APROVADO_REC2: 'APROVADO NA REC2',
     PROVA_FINAL: 'PROVA FINAL',
     RECUPERACAO: 'RECUPERAÇÃO',
+    REPROVADO: 'REPROVADO',
 }
 
 const EPS = 1e-6
 const arred2 = v => Math.round(v * 100) / 100
+
+/**
+ * Quanto o aluno precisa tirar na Prova Final. Arredondado para cima, para
+ * que a nota necessária nunca fique abaixo do que realmente falta.
+ */
+function faltaParaFinal(pontosNecessarios, soma) {
+    return Math.ceil((pontosNecessarios - soma) * 100 - EPS) / 100
+}
 
 /**
  * @returns {{
@@ -163,9 +186,10 @@ const arred2 = v => Math.round(v * 100) / 100
  *   mediaAnual: number|null,// média das N1..Nn, sem a Final
  *   soma: number|null,      // soma das N1..Nn com a Rec1
  *   pontosNecessarios: number|null, // mediaMinima × n (ex.: 56)
- *   notaNecessaria: number|null,    // quanto precisa na Final (só se foi para a Final)
+ *   notaNecessaria: number|null,    // quanto precisa na Final (só se teve direito a ela)
  *   final: number|null,     // nota lançada na Final
- *   foiParaFinal: boolean,
+ *   rec2: number|null,      // nota lançada na Rec2
+ *   foiParaFinal: boolean,  // teve direito à Prova Final
  * }}
  */
 export function resultadoAnual(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) {
@@ -175,7 +199,8 @@ export function resultadoAnual(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) 
 
     const vazio = {
         situacao: null, media: null, mediaAnual: null, soma: null,
-        pontosNecessarios: null, notaNecessaria: null, final: null, foiParaFinal: false,
+        pontosNecessarios: null, notaNecessaria: null, final: null, rec2: null,
+        foiParaFinal: false,
     }
     if (!avaliacoes.length) return vazio
 
@@ -183,39 +208,70 @@ export function resultadoAnual(notas = [], { mediaMinima = MEDIA_PADRAO } = {}) 
     const soma = arred2(avaliacoes.reduce((acc, n) => acc + n.valorEfetivo, 0))
     const pontosNecessarios = arred2(minima * qtd)
     const mediaAnual = truncarMedia(soma / qtd)
-    const notaFinal = lista.find(n => descricaoNormalizada(n) === 'final')
-    const final = notaFinal ? valorNumerico(notaFinal.valor) : null
 
-    const base = { ...vazio, mediaAnual, soma, pontosNecessarios, final }
+    const valorDe = descricao => {
+        const nota = lista.find(n => descricaoNormalizada(n) === descricao)
+        return nota ? valorNumerico(nota.valor) : null
+    }
+    const final = valorDe('final')
+    const rec2  = valorDe('rec2')
 
+    const base = { ...vazio, mediaAnual, soma, pontosNecessarios, final, rec2 }
+
+    // 1. Aprovado pela soma do ano. A Rec2 não rebaixa quem já passou.
     if (soma + EPS >= pontosNecessarios) {
         return { ...base, situacao: SITUACAO.APROVADO, media: mediaAnual }
     }
 
     // Abaixo de 46 pontos (em 8 avaliações) não tem direito à Prova Final
-    if (soma + EPS < arred2(MEDIA_MINIMA_PROVA_FINAL * qtd)) {
+    const temDireitoFinal = soma + EPS >= arred2(MEDIA_MINIMA_PROVA_FINAL * qtd)
+    const notaNecessaria  = temDireitoFinal ? faltaParaFinal(pontosNecessarios, soma) : null
+    const total           = final !== null ? soma + final : null
+
+    // 2. Aprovado na Prova Final. A Rec2 também não rebaixa.
+    if (temDireitoFinal && total !== null && total + EPS >= pontosNecessarios) {
+        return {
+            ...base,
+            foiParaFinal: true,
+            notaNecessaria,
+            situacao: SITUACAO.APROVADO_FINAL,
+            media: truncarMedia(total / qtd),
+        }
+    }
+
+    // 3. Rec2 lançada decide o ano — inclusive com a Prova Final em branco.
+    if (rec2 !== null) {
+        const usouFinal = temDireitoFinal && total !== null
+        return {
+            ...base,
+            foiParaFinal: temDireitoFinal,
+            notaNecessaria,
+            media: usouFinal ? truncarMedia(total / qtd) : mediaAnual,
+            situacao: rec2 + EPS >= minima ? SITUACAO.APROVADO_REC2 : SITUACAO.REPROVADO,
+        }
+    }
+
+    // 4. Sem direito à Prova Final: recuperação direta.
+    if (!temDireitoFinal) {
         return { ...base, situacao: SITUACAO.RECUPERACAO, media: mediaAnual }
     }
 
-    // Arredonda para cima: a nota necessária nunca fica abaixo do que falta
-    const notaNecessaria = Math.ceil((pontosNecessarios - soma) * 100 - EPS) / 100
     const comFinal = { ...base, foiParaFinal: true, notaNecessaria }
 
-    if (final === null) {
+    // 5. Prova Final pendente.
+    if (total === null) {
         return { ...comFinal, situacao: SITUACAO.PROVA_FINAL, media: mediaAnual }
     }
 
-    const total = soma + final
-    return {
-        ...comFinal,
-        media: truncarMedia(total / qtd),
-        situacao: total + EPS >= pontosNecessarios ? SITUACAO.APROVADO_FINAL : SITUACAO.RECUPERACAO,
-    }
+    // 6. Final lançada e insuficiente, sem Rec2: segue para a recuperação.
+    return { ...comFinal, media: truncarMedia(total / qtd), situacao: SITUACAO.RECUPERACAO }
 }
 
-/** Situação aprovada (direto ou na Final). */
+/** Situação aprovada (direto, na Final ou na Rec2). */
 export function estaAprovado(situacao) {
-    return situacao === SITUACAO.APROVADO || situacao === SITUACAO.APROVADO_FINAL
+    return situacao === SITUACAO.APROVADO ||
+           situacao === SITUACAO.APROVADO_FINAL ||
+           situacao === SITUACAO.APROVADO_REC2
 }
 
 /**

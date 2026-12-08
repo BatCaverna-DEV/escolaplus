@@ -14,8 +14,10 @@ function situacaoBoletim(resultado) {
     switch (resultado.situacao) {
         case SITUACAO.APROVADO:       return { texto: 'APROVADO', cor: '#15803d' }
         case SITUACAO.APROVADO_FINAL: return { texto: 'APROVADO NA FINAL', cor: '#15803d' }
+        case SITUACAO.APROVADO_REC2:  return { texto: 'APROVADO NA REC2', cor: '#15803d' }
         case SITUACAO.PROVA_FINAL:    return { texto: 'PROVA FINAL', cor: '#c2410c' }
         case SITUACAO.RECUPERACAO:    return { texto: 'RECUPERAÇÃO', cor: '#b91c1c' }
+        case SITUACAO.REPROVADO:      return { texto: 'REPROVADO', cor: '#b91c1c' }
         default:                      return { texto: '-', cor: '#666' }
     }
 }

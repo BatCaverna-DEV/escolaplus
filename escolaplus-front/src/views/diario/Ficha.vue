@@ -144,6 +144,8 @@ async function onBlurNota(nota) {
 // ── Média ─────────────────────────────────────────────────────────
 // Usa o mesmo cálculo do boletim (shared/notas.js): soma de N1..Nn com a
 // Rec1; abaixo de média × n vai para a Prova Final, cuja nota entra na soma.
+// A Rec2, quando lançada, decide o ano: ≥ média aprova, abaixo reprova —
+// sem rebaixar quem já havia passado direto ou na Final.
 function resultado(notas) {
   return resultadoAnual(notas, { mediaMinima: mediaMinima.value })
 }
@@ -152,7 +154,9 @@ function resultado(notas) {
 function textoSituacao(r) {
   if (r.situacao === SITUACAO.PROVA_FINAL) return 'Prova Final'
   if (r.situacao === SITUACAO.APROVADO_FINAL) return 'Aprovado na Final'
+  if (r.situacao === SITUACAO.APROVADO_REC2) return 'Aprovado na Rec2'
   if (r.situacao === SITUACAO.RECUPERACAO) return 'Recuperação'
+  if (r.situacao === SITUACAO.REPROVADO) return 'Reprovado'
   return ''
 }
 
